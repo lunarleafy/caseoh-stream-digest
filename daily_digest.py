@@ -1,9 +1,10 @@
 """Daily CaseOh Twitch VOD segment digest for GitHub Actions & local runs.
 
 Checks CaseOh's latest Twitch VODs against digest_history.json, downloads sb0
-storyboard sheets, parses the Audio_Only HLS playlist for copyright-muted
-(-muted.ts) intervals, optionally analyzes storyboards with the Gemini API,
-and posts the digest (+ sb0_0.jpg preview) to a Discord webhook.
+storyboard sheets for visual analysis (never uploaded to Discord), parses the
+Audio_Only HLS playlist for copyright-muted (-muted.ts) intervals, asks Gemini
+for structured segment timestamps (falling back to Twitch chapters), and posts
+one clean Discord embed per segment with its own buffered yt-dlp command.
 """
 
 from __future__ import annotations
@@ -13,7 +14,6 @@ import base64
 import datetime
 import http.client
 import json
-import mimetypes
 import os
 import subprocess
 import time
@@ -33,10 +33,11 @@ except ZoneInfoNotFoundError:
 ROOT = Path(__file__).resolve().parent
 HISTORY_PATH = ROOT / "digest_history.json"
 CACHE_DIR = ROOT / "cache"
-DISCORD_MAX_CHARS = 1900
-DISCORD_MAX_UPLOAD_BYTES = 8 * 1024 * 1024
-GEMINI_MAX_RAW_IMAGE_BYTES = 12 * 1024 * 1024
+BUFFER_SEC = 45
+MUTED_WARN_SEC = 15.0
+DISCORD_MAX_EMBEDS_PER_MSG = 10
 DISCORD_USER_AGENT = "CaseOhDigestBot/1.0"
+GEMINI_MAX_RAW_IMAGE_BYTES = 12 * 1024 * 1024
 DEFAULT_GEMINI_MODELS = [
     "gemini-flash-latest",
     "gemini-3.8-flash",
@@ -44,10 +45,36 @@ DEFAULT_GEMINI_MODELS = [
     "gemini-3.5-flash-lite",
 ]
 
+# Embed accent colors
+COLOR_HEADER = 0x9146FF   # Twitch purple
+COLOR_WEBGAME = 0x00B8D9  # Cyan (Krillion, Wordle, etc.)
+COLOR_GAME = 0x57F287     # Green (main games / clean)
+COLOR_CHAT = 0x5865F2     # Blurple (Just Chatting / reactions)
+COLOR_MUTED = 0xED4245    # Red (significant muted audio overlap)
+
 
 def fmt_hms(seconds: float) -> str:
     s = max(0, int(round(seconds)))
     return f"{s // 3600:02d}:{(s % 3600) // 60:02d}:{s % 60:02d}"
+
+
+def parse_hms(value: object) -> float | None:
+    if isinstance(value, (int, float)):
+        return float(value)
+    if not isinstance(value, str):
+        return None
+    parts = value.strip().split(":")
+    try:
+        nums = [float(p) for p in parts]
+    except ValueError:
+        return None
+    if len(nums) == 3:
+        return nums[0] * 3600 + nums[1] * 60 + nums[2]
+    if len(nums) == 2:
+        return nums[0] * 60 + nums[1]
+    if len(nums) == 1:
+        return nums[0]
+    return None
 
 
 def redact(text: str, *secrets: str) -> str:
@@ -140,7 +167,6 @@ def download_storyboards(vid: str, meta: dict) -> list[Path]:
 
 
 def get_muted_ranges(vid: str) -> tuple[list[list[float]], bool]:
-    """Return (muted_ranges_sec, ok). ok=False if playlist could not be parsed reliably."""
     out = subprocess.check_output(
         [
             "yt-dlp",
@@ -192,6 +218,17 @@ def get_muted_ranges(vid: str) -> tuple[list[list[float]], bool]:
     return muted_ranges, True
 
 
+def muted_overlap_sec(
+    start_s: float, end_s: float, muted_ranges: list[list[float]]
+) -> float:
+    total = 0.0
+    for m_start, m_end in muted_ranges:
+        overlap = min(end_s, m_end) - max(start_s, m_start)
+        if overlap > 0:
+            total += overlap
+    return round(total, 1)
+
+
 def _select_sb_paths(sb_paths: list[Path], max_bytes: int) -> list[Path]:
     selected: list[Path] = []
     total = 0
@@ -216,16 +253,15 @@ def _parse_retry_after(headers, fallback: float) -> float:
         return fallback
 
 
-def analyze_with_gemini(
+def analyze_segments_with_gemini(
     vid: str,
     start_local: str,
     duration: float,
     chapters: list[dict],
-    muted_ranges: list[list[float]],
     sb_paths: list[Path],
     api_key: str,
     model: str,
-) -> str | None:
+) -> list[dict] | None:
     if not sb_paths:
         return None
     selected_paths = _select_sb_paths(sb_paths, GEMINI_MAX_RAW_IMAGE_BYTES)
@@ -240,19 +276,17 @@ def analyze_with_gemini(
         f"Attached are {len(selected_paths)} of {len(sb_paths)} storyboard sprite sheets "
         f"(each a 5-column x 10-row grid, 50 tiles read left-to-right, top-to-bottom), "
         f"{tile_info}\n"
-        f"Twitch chapters: {json.dumps(chapters)}\n"
-        f"Copyright-muted audio ranges (seconds): {json.dumps(muted_ranges)}\n\n"
-        "Identify every notable stream segment—especially web/browser games hidden under "
-        "Just Chatting or Games + Demos (such as Krillion, Wordle, Connections, "
-        "GuessTheGame, etc.) plus main games. For each segment:\n"
-        "- Give the game/activity name\n"
-        "- Approximate start–end timestamp (HH:MM:SS)\n"
-        "- Buffered download window (±45s, clamped to 00:00:00..duration)\n"
-        "- Whether it overlaps a copyright-muted range\n"
-        "- A ready-to-run `yt-dlp --download-sections \"*START-END\" -f \"bv*+ba/b\" "
-        f"--merge-output-format mp4 \"https://www.twitch.tv/videos/{vid}\"` command "
-        "for clean (non-muted) web-game segments.\n"
-        "Keep it concise and formatted cleanly for Discord."
+        f"Twitch chapters (for reference): {json.dumps(chapters)}\n\n"
+        "Identify every notable stream segment in chronological order—especially "
+        "web/browser games hidden under Just Chatting or Games + Demos (such as "
+        "Krillion, Wordle, Connections, GuessTheGame, etc.), reaction blocks, and "
+        "main games.\n"
+        "Return ONLY a JSON array of objects, where each object has:\n"
+        '- "name": string (game or activity name)\n'
+        '- "category": one of "Web Game", "Main Game", "Just Chatting", "Reaction", "Other"\n'
+        '- "start": string timestamp "HH:MM:SS"\n'
+        '- "end": string timestamp "HH:MM:SS"\n'
+        '- "notes": string (short 1-sentence description or visual clue)\n'
     )
     parts: list[dict] = [{"text": prompt}]
     for p in selected_paths:
@@ -264,7 +298,12 @@ def analyze_with_gemini(
                 }
             }
         )
-    body = json.dumps({"contents": [{"parts": parts}]}).encode("utf-8")
+    body = json.dumps(
+        {
+            "contents": [{"parts": parts}],
+            "generationConfig": {"responseMimeType": "application/json"},
+        }
+    ).encode("utf-8")
 
     models_to_try = [
         m for m in dict.fromkeys([model.strip(), *DEFAULT_GEMINI_MODELS]) if m
@@ -307,8 +346,7 @@ def analyze_with_gemini(
                     break
                 if exc.code in (429, 500, 502, 503, 504):
                     if attempt < 1:
-                        wait_s = _parse_retry_after(exc.headers, 2.0 * (attempt + 1))
-                        time.sleep(wait_s)
+                        time.sleep(_parse_retry_after(exc.headers, 2.0 * (attempt + 1)))
                         continue
                     break
                 raise
@@ -335,8 +373,7 @@ def analyze_with_gemini(
 
     candidates = payload.get("candidates", [])
     if not candidates:
-        feedback = payload.get("promptFeedback")
-        print(f"Gemini returned no candidates; promptFeedback={feedback}")
+        print(f"Gemini returned no candidates; promptFeedback={payload.get('promptFeedback')}")
         return None
     cand = candidates[0]
     text_parts = cand.get("content", {}).get("parts", [])
@@ -344,32 +381,178 @@ def analyze_with_gemini(
     if not text:
         print(f"Gemini returned empty text; finishReason={cand.get('finishReason')}")
         return None
-    return text
+
+    # Strip accidental markdown code fences if a model wraps JSON anyway.
+    if text.startswith("```"):
+        lines = text.splitlines()
+        if lines and lines[0].startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].strip().startswith("```"):
+            lines = lines[:-1]
+        text = "\n".join(lines).strip()
+
+    parsed = json.loads(text)
+    if not isinstance(parsed, list):
+        raise ValueError("Gemini JSON response was not a list of segments")
+    return [seg for seg in parsed if isinstance(seg, dict)]
 
 
-def _chunk_message(content: str, limit: int = DISCORD_MAX_CHARS) -> list[str]:
-    if len(content) <= limit:
-        return [content] if content else [""]
-    chunks: list[str] = []
-    cur = ""
-    for line in content.splitlines(keepends=True):
-        if len(cur) + len(line) <= limit:
-            cur += line
+def chapters_to_segments(chapters: list[dict]) -> list[dict]:
+    segs: list[dict] = []
+    for c in chapters or []:
+        if not isinstance(c, dict):
             continue
-        if cur:
-            chunks.append(cur.rstrip("\n"))
-            cur = ""
-        while len(line) > limit:
-            chunks.append(line[:limit])
-            line = line[limit:]
-        cur = line
-    if cur:
-        chunks.append(cur.rstrip("\n"))
-    return chunks or [""]
+        s = c.get("start_time")
+        e = c.get("end_time")
+        if not (isinstance(s, (int, float)) and isinstance(e, (int, float))):
+            continue
+        title = str(c.get("title") or "Unknown")
+        cat = "Just Chatting" if title.lower() == "just chatting" else "Main Game"
+        segs.append(
+            {
+                "name": title,
+                "category": cat,
+                "start": fmt_hms(s),
+                "end": fmt_hms(e),
+                "notes": "From Twitch chapter metadata.",
+            }
+        )
+    return segs
 
 
-def _send_discord_request(req: urllib.request.Request, webhook_url: str) -> None:
+def enrich_segments(
+    raw_segments: list[dict],
+    vid: str,
+    duration: float,
+    muted_ranges: list[list[float]],
+    mute_ok: bool,
+) -> list[dict]:
+    vod_url = f"https://www.twitch.tv/videos/{vid}"
+    enriched: list[dict] = []
+    for seg in raw_segments:
+        s = parse_hms(seg.get("start"))
+        e = parse_hms(seg.get("end"))
+        if s is None or e is None or e <= s:
+            continue
+        if duration > 0:
+            s = max(0.0, min(s, duration))
+            e = max(s, min(e, duration))
+            buf_s = max(0.0, s - BUFFER_SEC)
+            buf_e = min(duration, e + BUFFER_SEC)
+        else:
+            buf_s = max(0.0, s - BUFFER_SEC)
+            buf_e = e + BUFFER_SEC
+
+        start_str = fmt_hms(s)
+        end_str = fmt_hms(e)
+        buf_start_str = fmt_hms(buf_s)
+        buf_end_str = fmt_hms(buf_e)
+        m_sec = muted_overlap_sec(buf_s, buf_e, muted_ranges) if mute_ok else 0.0
+
+        yt_cmd = (
+            f'yt-dlp --download-sections "*{buf_start_str}-{buf_end_str}" '
+            f'-f "bv*+ba/b" --merge-output-format mp4 "{vod_url}"'
+        )
+        enriched.append(
+            {
+                "name": str(seg.get("name") or "Untitled Segment")[:200],
+                "category": str(seg.get("category") or "Other")[:60],
+                "start": start_str,
+                "end": end_str,
+                "buffered_start": buf_start_str,
+                "buffered_end": buf_end_str,
+                "duration": fmt_hms(e - s),
+                "muted_sec": m_sec,
+                "mute_ok": mute_ok,
+                "notes": str(seg.get("notes") or "").strip()[:300],
+                "yt_dlp": yt_cmd,
+            }
+        )
+    return enriched
+
+
+def build_embeds(
+    vid: str,
+    start_local: str,
+    duration: float,
+    muted_ranges: list[list[float]],
+    mute_ok: bool,
+    segments: list[dict],
+    source_label: str,
+    ai_error: str | None = None,
+) -> list[dict]:
+    vod_url = f"https://www.twitch.tv/videos/{vid}"
+    if not mute_ok:
+        mute_summary = "Unavailable (playlist check failed)"
+    elif muted_ranges:
+        mute_summary = ", ".join(f"`{fmt_hms(a)}–{fmt_hms(b)}`" for a, b in muted_ranges)
+    else:
+        mute_summary = "None (0s muted)"
+
+    header_desc = f"**Started:** {start_local} CT  •  **Length:** `{fmt_hms(duration)}`\n**Muted audio:** {mute_summary}\n**Segments found:** {len(segments)} ({source_label})"
+    if ai_error:
+        header_desc += f"\n⚠️ _Visual AI unavailable: {ai_error[:200]}_"
+
+    embeds: list[dict] = [
+        {
+            "title": f"CaseOh VOD {vid}",
+            "url": vod_url,
+            "color": COLOR_HEADER,
+            "description": header_desc,
+        }
+    ]
+
+    for seg in segments:
+        is_muted_heavy = seg["mute_ok"] and seg["muted_sec"] > MUTED_WARN_SEC
+        cat_lower = seg["category"].lower()
+        if is_muted_heavy:
+            color = COLOR_MUTED
+        elif "web" in cat_lower:
+            color = COLOR_WEBGAME
+        elif "chat" in cat_lower or "reaction" in cat_lower:
+            color = COLOR_CHAT
+        else:
+            color = COLOR_GAME
+
+        if not seg["mute_ok"]:
+            mute_field = "Unknown"
+        elif seg["muted_sec"] > MUTED_WARN_SEC:
+            mute_field = f"⚠️ `{seg['muted_sec']:.0f}s` muted"
+        elif seg["muted_sec"] > 0:
+            mute_field = f"`{seg['muted_sec']:.0f}s` muted"
+        else:
+            mute_field = "Clean (0s)"
+
+        fields = [
+            {"name": "Category", "value": seg["category"], "inline": True},
+            {"name": "Window", "value": f"`{seg['start']}–{seg['end']}` ({seg['duration']})", "inline": True},
+            {"name": "Audio", "value": mute_field, "inline": True},
+            {"name": f"Download (±{BUFFER_SEC}s buffer)", "value": f"```bash\n{seg['yt_dlp']}\n```", "inline": False},
+        ]
+        embed: dict = {
+            "title": seg["name"],
+            "color": color,
+            "fields": fields,
+        }
+        if seg["notes"]:
+            embed["description"] = seg["notes"]
+        embeds.append(embed)
+
+    return embeds
+
+
+def _send_discord_json(webhook_url: str, payload: dict) -> None:
+    data = json.dumps(payload).encode("utf-8")
     for attempt in range(3):
+        req = urllib.request.Request(
+            webhook_url,
+            data=data,
+            headers={
+                "Content-Type": "application/json",
+                "User-Agent": DISCORD_USER_AGENT,
+            },
+            method="POST",
+        )
         try:
             with urllib.request.urlopen(req, timeout=30) as resp:
                 resp.read()
@@ -378,8 +561,8 @@ def _send_discord_request(req: urllib.request.Request, webhook_url: str) -> None
             if exc.code == 429 and attempt < 2:
                 wait_s = 2.0
                 try:
-                    data = json.loads(exc.read().decode("utf-8", errors="replace"))
-                    wait_s = min(15.0, max(1.0, float(data.get("retry_after", 2.0))))
+                    err_data = json.loads(exc.read().decode("utf-8", errors="replace"))
+                    wait_s = min(15.0, max(1.0, float(err_data.get("retry_after", 2.0))))
                 except Exception:
                     wait_s = _parse_retry_after(exc.headers, 2.0)
                 time.sleep(wait_s)
@@ -399,86 +582,12 @@ def _send_discord_request(req: urllib.request.Request, webhook_url: str) -> None
             ) from None
 
 
-def post_discord_webhook(
-    webhook_url: str, content: str, attachment: Path | None = None
-) -> None:
-    use_attachment = (
-        attachment is not None
-        and attachment.exists()
-        and 0 < attachment.stat().st_size <= DISCORD_MAX_UPLOAD_BYTES
-    )
-    chunks = _chunk_message(content, DISCORD_MAX_CHARS)
-    for idx, chunk in enumerate(chunks):
-        if idx == 0 and use_attachment and attachment is not None:
-            boundary = f"----AntigravityBoundary{uuid.uuid4().hex}"
-            mime = mimetypes.guess_type(attachment.name)[0] or "image/jpeg"
-            body = bytearray()
-            body.extend(f"--{boundary}\r\n".encode("utf-8"))
-            body.extend(
-                b'Content-Disposition: form-data; name="payload_json"\r\n'
-                b"Content-Type: application/json\r\n\r\n"
-            )
-            body.extend(json.dumps({"content": chunk}).encode("utf-8"))
-            body.extend(f"\r\n--{boundary}\r\n".encode("utf-8"))
-            body.extend(
-                f'Content-Disposition: form-data; name="files[0]"; filename="{attachment.name}"\r\n'
-                f"Content-Type: {mime}\r\n\r\n".encode("utf-8")
-            )
-            body.extend(attachment.read_bytes())
-            body.extend(f"\r\n--{boundary}--\r\n".encode("utf-8"))
-            req = urllib.request.Request(
-                webhook_url,
-                data=bytes(body),
-                headers={
-                    "Content-Type": f"multipart/form-data; boundary={boundary}",
-                    "User-Agent": DISCORD_USER_AGENT,
-                },
-                method="POST",
-            )
-        else:
-            req = urllib.request.Request(
-                webhook_url,
-                data=json.dumps({"content": chunk}).encode("utf-8"),
-                headers={
-                    "Content-Type": "application/json",
-                    "User-Agent": DISCORD_USER_AGENT,
-                },
-                method="POST",
-            )
-        _send_discord_request(req, webhook_url)
-
-
-def format_basic_summary(
-    vid: str,
-    start_local: str,
-    duration: float,
-    chapters: list[dict],
-    muted_ranges: list[list[float]],
-    mute_ok: bool,
-) -> str:
-    ch_lines = []
-    for c in chapters or []:
-        if not isinstance(c, dict):
-            continue
-        s = c.get("start_time")
-        e = c.get("end_time")
-        title = c.get("title") or "Unknown"
-        if isinstance(s, (int, float)) and isinstance(e, (int, float)):
-            ch_lines.append(f"- `{fmt_hms(s)}–{fmt_hms(e)}` {title}")
-        else:
-            ch_lines.append(f"- {title}")
-    if not mute_ok:
-        mute_str = "Unavailable (playlist check failed)"
-    elif muted_ranges:
-        mute_str = ", ".join(f"`{fmt_hms(a)}–{fmt_hms(b)}`" for a, b in muted_ranges)
-    else:
-        mute_str = "None (0s muted)"
-    return (
-        f"**CaseOh VOD `{vid}`** — {start_local} CT (`{fmt_hms(duration)}`)\n"
-        f"https://www.twitch.tv/videos/{vid}\n"
-        f"**Muted audio:** {mute_str}\n"
-        f"**Twitch chapters:**\n" + ("\n".join(ch_lines) if ch_lines else "- None")
-    )
+def post_discord_embeds(webhook_url: str, embeds: list[dict]) -> None:
+    for i in range(0, len(embeds), DISCORD_MAX_EMBEDS_PER_MSG):
+        batch = embeds[i : i + DISCORD_MAX_EMBEDS_PER_MSG]
+        _send_discord_json(webhook_url, {"embeds": batch})
+        if i + DISCORD_MAX_EMBEDS_PER_MSG < len(embeds):
+            time.sleep(1.0)
 
 
 def main() -> int:
@@ -486,13 +595,19 @@ def main() -> int:
     parser.add_argument(
         "--max-new",
         type=int,
-        default=2,
-        help="Maximum number of new VODs to analyze per run (default: 2).",
+        default=1,
+        help="Maximum number of new VODs to post per run (default: 1, latest first).",
+    )
+    parser.add_argument(
+        "--max-age-hours",
+        type=float,
+        default=48.0,
+        help="Ignore VODs older than this many hours (default: 48; set 0 to disable).",
     )
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="Print summary without updating digest_history.json or posting to Discord.",
+        help="Print embeds JSON without updating digest_history.json or posting to Discord.",
     )
     args = parser.parse_args()
 
@@ -507,17 +622,21 @@ def main() -> int:
     history = load_history()
     seen_ids = {str(entry.get("id")) for entry in history}
     recent_ids = list_recent_vods(limit=10)
-    # Reverse unseen VODs first so backlogs drain oldest-first.
-    unseen_oldest_first = [vid for vid in reversed(recent_ids) if vid not in seen_ids]
-    new_ids = unseen_oldest_first[: args.max_new]
+    # Newest-first so daily runs always pick up the latest stream first.
+    candidate_ids = [vid for vid in recent_ids if vid not in seen_ids]
 
-    if not new_ids:
+    if not candidate_ids:
         print("No new CaseOh VODs since last check.")
         return 0
 
+    now_ts = time.time()
+    processed = 0
     failures = 0
-    for vid in new_ids:
-        print(f"Processing VOD {vid}...")
+
+    for vid in candidate_ids:
+        if processed >= args.max_new:
+            break
+        print(f"Checking VOD {vid}...")
         try:
             meta = fetch_vod_metadata(vid)
             if meta.get("is_live") or meta.get("live_status") in ("is_live", "is_upcoming"):
@@ -525,6 +644,13 @@ def main() -> int:
                 continue
 
             ts = meta.get("timestamp")
+            if args.max_age_hours > 0 and isinstance(ts, (int, float)):
+                age_hours = (now_ts - ts) / 3600.0
+                if age_hours > args.max_age_hours:
+                    print(f"Skipping VOD {vid}: {age_hours:.1f}h old (> {args.max_age_hours:.0f}h).")
+                    # list_recent_vods is newest-first, so remaining VODs are even older.
+                    break
+
             start_local = (
                 datetime.datetime.fromtimestamp(ts, LOCAL_TZ).strftime("%Y-%m-%d %H:%M")
                 if isinstance(ts, (int, float))
@@ -535,22 +661,17 @@ def main() -> int:
             muted_ranges, mute_ok = get_muted_ranges(vid)
             sb_paths = download_storyboards(vid, meta)
 
-            summary = format_basic_summary(
-                vid, start_local, duration, chapters, muted_ranges, mute_ok
-            )
-            ai_notes: str | None = None
+            raw_segments: list[dict] | None = None
+            source_label = "Twitch chapters"
+            ai_error: str | None = None
+
             if gemini_key:
                 try:
-                    ai_notes = analyze_with_gemini(
-                        vid,
-                        start_local,
-                        duration,
-                        chapters,
-                        muted_ranges,
-                        sb_paths,
-                        gemini_key,
-                        gemini_model,
+                    raw_segments = analyze_segments_with_gemini(
+                        vid, start_local, duration, chapters, sb_paths, gemini_key, gemini_model
                     )
+                    if raw_segments:
+                        source_label = "Gemini visual analysis"
                 except (
                     urllib.error.URLError,
                     TimeoutError,
@@ -561,17 +682,21 @@ def main() -> int:
                     json.JSONDecodeError,
                     http.client.HTTPException,
                 ) as exc:
-                    ai_notes = f"_(Gemini visual analysis failed: {redact(str(exc), gemini_key)})_"
+                    ai_error = redact(str(exc), gemini_key)
+                    print(f"Gemini failed for VOD {vid}: {ai_error}")
 
-            message = summary + (
-                f"\n\n**Visual segment breakdown:**\n{ai_notes}" if ai_notes else ""
+            if not raw_segments:
+                raw_segments = chapters_to_segments(chapters)
+
+            segments = enrich_segments(raw_segments, vid, duration, muted_ranges, mute_ok)
+            embeds = build_embeds(
+                vid, start_local, duration, muted_ranges, mute_ok, segments, source_label, ai_error
             )
-            print(message)
+            print(json.dumps({"embeds": embeds}, indent=2))
 
             if not args.dry_run:
-                attachment = sb_paths[0] if sb_paths else None
-                post_discord_webhook(webhook_url, message, attachment=attachment)
-                print(f"Posted VOD {vid} to Discord webhook.")
+                post_discord_embeds(webhook_url, embeds)
+                print(f"Posted {len(embeds)} embeds for VOD {vid} to Discord webhook.")
 
                 history.insert(
                     0,
@@ -582,11 +707,12 @@ def main() -> int:
                         "upload_date_utc": meta.get("upload_date"),
                         "duration_sec": int(duration),
                         "muted_ranges_sec": muted_ranges,
-                        "chapters": chapters,
+                        "segments": segments,
                     },
                 )
                 save_history(history)
                 print(f"Updated {HISTORY_PATH} for VOD {vid}.")
+            processed += 1
         except Exception as exc:
             failures += 1
             print(
@@ -594,6 +720,8 @@ def main() -> int:
                 f"{redact(f'{type(exc).__name__}: {exc}', gemini_key, webhook_url)}"
             )
 
+    if processed == 0 and failures == 0:
+        print("No recent unseen CaseOh VODs within the age window.")
     return 1 if failures else 0
 
 
