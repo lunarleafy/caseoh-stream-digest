@@ -1,5 +1,103 @@
 [
   {
+    "id": "2959157269",
+    "url": "https://www.twitch.tv/videos/2959157269",
+    "stream_start_local": "2026-12-14 21:03",
+    "upload_date_utc": "20261215",
+    "duration_sec": 14980,
+    "muted_ranges_sec": [],
+    "chapters": [
+      {
+        "start_time": 0,
+        "end_time": 5213,
+        "title": "Just Chatting"
+      },
+      {
+        "start_time": 5213,
+        "end_time": 5540,
+        "title": "Games + Demos"
+      },
+      {
+        "start_time": 5540,
+        "end_time": 8530,
+        "title": "Just Until Morning"
+      },
+      {
+        "start_time": 8530,
+        "end_time": 9062,
+        "title": "Games + Demos"
+      },
+      {
+        "start_time": 9062,
+        "end_time": 14980,
+        "title": "ROBLOX"
+      }
+    ]
+  },
+  {
+    "id": "2958269581",
+    "url": "https://www.twitch.tv/videos/2958269581",
+    "stream_start_local": "2026-12-13 21:03",
+    "upload_date_utc": "20261214",
+    "duration_sec": 14611,
+    "muted_ranges_sec": [
+      [
+        1447.4,
+        2167.4
+      ],
+      [
+        2347.4,
+        3247.4
+      ],
+      [
+        3787.4,
+        4687.4
+      ],
+      [
+        5227.4,
+        6307.4
+      ],
+      [
+        6667.4,
+        6847.4
+      ],
+      [
+        7027.4,
+        7387.4
+      ],
+      [
+        7567.4,
+        7747.6
+      ],
+      [
+        7927.6,
+        8297.6
+      ]
+    ],
+    "chapters": [
+      {
+        "start_time": 0,
+        "end_time": 8797,
+        "title": "Just Chatting"
+      },
+      {
+        "start_time": 8797,
+        "end_time": 9025,
+        "title": "Games + Demos"
+      },
+      {
+        "start_time": 9025,
+        "end_time": 13390,
+        "title": "Not My Dad"
+      },
+      {
+        "start_time": 13390,
+        "end_time": 14611,
+        "title": "Games + Demos"
+      }
+    ]
+  },
+  {
     "id": "2961812377",
     "url": "https://www.twitch.tv/videos/2961812377",
     "stream_start_cst": "2026-12-17 21:03",
