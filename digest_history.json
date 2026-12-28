@@ -1,5 +1,74 @@
 [
   {
+    "id": "2964622055",
+    "url": "https://www.twitch.tv/videos/2964622055",
+    "stream_start_cst": "2026-12-20 21:05",
+    "upload_date_utc": "20261221",
+    "duration_sec": 15043,
+    "muted_ranges_sec": [
+      [
+        6885.9,
+        7078.4
+      ]
+    ],
+    "chapters": [
+      {
+        "start_time": 0,
+        "end_time": 7199,
+        "title": "Just Chatting"
+      },
+      {
+        "start_time": 7199,
+        "end_time": 15043,
+        "title": "Games + Demos"
+      }
+    ]
+  },
+  {
+    "id": "2962715366",
+    "url": "https://www.twitch.tv/videos/2962715366",
+    "stream_start_cst": "2026-12-18 21:03",
+    "upload_date_utc": "20261219",
+    "duration_sec": 14917,
+    "muted_ranges_sec": [
+      [
+        728.0,
+        1089.2
+      ],
+      [
+        2365.3,
+        2547.6
+      ]
+    ],
+    "chapters": [
+      {
+        "start_time": 0,
+        "end_time": 5835,
+        "title": "Just Chatting"
+      },
+      {
+        "start_time": 5835,
+        "end_time": 10680,
+        "title": "Perceptum"
+      },
+      {
+        "start_time": 10680,
+        "end_time": 10813,
+        "title": "Games + Demos"
+      },
+      {
+        "start_time": 10813,
+        "end_time": 13719,
+        "title": "MELISA"
+      },
+      {
+        "start_time": 13719,
+        "end_time": 14917,
+        "title": "Shift at Midnight"
+      }
+    ]
+  },
+  {
     "id": "2966444449",
     "url": "https://www.twitch.tv/videos/2966444449",
     "stream_start_cst": "2026-12-22 21:02",
