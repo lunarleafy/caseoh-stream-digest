@@ -1,5 +1,82 @@
 [
   {
+    "id": "2961812377",
+    "url": "https://www.twitch.tv/videos/2961812377",
+    "stream_start_cst": "2026-12-17 21:03",
+    "upload_date_utc": "20261218",
+    "duration_sec": 14673,
+    "muted_ranges_sec": [
+      [
+        547.0,
+        1641.0
+      ],
+      [
+        4539.4,
+        4723.9
+      ],
+      [
+        5090.7,
+        5453.1
+      ],
+      [
+        7097.3,
+        7278.7
+      ]
+    ],
+    "chapters": [
+      {
+        "start_time": 0,
+        "end_time": 2090,
+        "title": "Just Chatting"
+      },
+      {
+        "start_time": 2090,
+        "end_time": 7426,
+        "title": "ROBLOX"
+      },
+      {
+        "start_time": 7426,
+        "end_time": 13190,
+        "title": "Games + Demos"
+      },
+      {
+        "start_time": 13190,
+        "end_time": 14673,
+        "title": "Shift at Midnight"
+      }
+    ]
+  },
+  {
+    "id": "2960941087",
+    "url": "https://www.twitch.tv/videos/2960941087",
+    "stream_start_cst": "2026-12-16 21:03",
+    "upload_date_utc": "20261217",
+    "duration_sec": 14763,
+    "muted_ranges_sec": [],
+    "chapters": [
+      {
+        "start_time": 0,
+        "end_time": 4443,
+        "title": "Just Chatting"
+      },
+      {
+        "start_time": 4443,
+        "end_time": 5094,
+        "title": "Games + Demos"
+      },
+      {
+        "start_time": 5094,
+        "end_time": 11963,
+        "title": "Fear Not: Christmas Night"
+      },
+      {
+        "start_time": 11963,
+        "end_time": 14763,
+        "title": "Shift at Midnight"
+      }
+    ]
+  },
+  {
     "id": "2964622055",
     "url": "https://www.twitch.tv/videos/2964622055",
     "stream_start_cst": "2026-12-20 21:05",
