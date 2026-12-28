@@ -170,15 +170,28 @@ def analyze_with_gemini(
             }
         )
     body = json.dumps({"contents": [{"parts": parts}]}).encode("utf-8")
-    url = (
-        f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-        f"?key={api_key}"
-    )
-    req = urllib.request.Request(
-        url, data=body, headers={"Content-Type": "application/json"}, method="POST"
-    )
-    with urllib.request.urlopen(req, timeout=90) as resp:
-        payload = json.loads(resp.read().decode("utf-8"))
+    models_to_try = list(dict.fromkeys([model, "gemini-flash-latest", "gemini-3.8-flash"]))
+    payload = None
+    last_err: Exception | None = None
+    for candidate_model in models_to_try:
+        url = (
+            f"https://generativelanguage.googleapis.com/v1beta/models/{candidate_model}:generateContent"
+            f"?key={api_key}"
+        )
+        req = urllib.request.Request(
+            url, data=body, headers={"Content-Type": "application/json"}, method="POST"
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=90) as resp:
+                payload = json.loads(resp.read().decode("utf-8"))
+            break
+        except urllib.error.HTTPError as exc:
+            last_err = exc
+            if exc.code == 404:
+                continue
+            raise
+    if payload is None:
+        raise last_err or RuntimeError("No Gemini model succeeded")
     candidates = payload.get("candidates", [])
     if not candidates:
         return None
@@ -211,14 +224,20 @@ def post_discord_webhook(
             req = urllib.request.Request(
                 webhook_url,
                 data=bytes(body),
-                headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+                headers={
+                    "Content-Type": f"multipart/form-data; boundary={boundary}",
+                    "User-Agent": "CaseOhDigestBot/1.0",
+                },
                 method="POST",
             )
         else:
             req = urllib.request.Request(
                 webhook_url,
                 data=json.dumps({"content": chunk}).encode("utf-8"),
-                headers={"Content-Type": "application/json"},
+                headers={
+                    "Content-Type": "application/json",
+                    "User-Agent": "CaseOhDigestBot/1.0",
+                },
                 method="POST",
             )
         with urllib.request.urlopen(req, timeout=30) as resp:
@@ -274,7 +293,7 @@ def main() -> int:
 
     webhook_url = os.environ.get("DISCORD_WEBHOOK_URL", "").strip()
     gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
-    gemini_model = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash").strip()
+    gemini_model = os.environ.get("GEMINI_MODEL", "gemini-flash-latest").strip()
 
     for vid in reversed(new_ids):
         print(f"Processing VOD {vid}...")
