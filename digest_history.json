@@ -1,0 +1,57 @@
+[
+  {
+    "id": "2970871707",
+    "url": "https://www.twitch.tv/videos/2970871707",
+    "stream_start_cst": "2026-12-27 21:03",
+    "upload_date_utc": "2026-12-28",
+    "duration_sec": 15889,
+    "muted_ranges_sec": [],
+    "segments": [
+      {
+        "name": "Wordle (web game)",
+        "category": "Just Chatting",
+        "start": "00:17:10",
+        "end": "00:21:20",
+        "buffered_start": "00:16:25",
+        "buffered_end": "00:22:05",
+        "muted_sec": 0.0
+      },
+      {
+        "name": "Krillion (web game)",
+        "category": "Just Chatting",
+        "start": "00:22:25",
+        "end": "00:30:35",
+        "buffered_start": "00:21:40",
+        "buffered_end": "00:31:20",
+        "muted_sec": 0.0
+      },
+      {
+        "name": "YouTube / Fan Animations",
+        "category": "Just Chatting",
+        "start": "00:41:00",
+        "end": "00:53:00",
+        "buffered_start": "00:40:15",
+        "buffered_end": "00:53:45",
+        "muted_sec": 0.0
+      },
+      {
+        "name": "Are You Smarter Than a 5th Grader?",
+        "category": "Are You Smarter Than a 5th Grader?",
+        "start": "00:54:29",
+        "end": "01:29:03",
+        "buffered_start": "00:53:44",
+        "buffered_end": "01:29:48",
+        "muted_sec": 0.0
+      },
+      {
+        "name": "AWY (Kingdom Christmas horror game)",
+        "category": "Games + Demos",
+        "start": "01:31:00",
+        "end": "04:24:49",
+        "buffered_start": "01:30:15",
+        "buffered_end": "04:24:49",
+        "muted_sec": 0.0
+      }
+    ]
+  }
+]
