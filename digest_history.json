@@ -1,1 +1,103 @@
-[]
+[
+  {
+    "id": "2970871707",
+    "url": "https://www.twitch.tv/videos/2970871707",
+    "stream_start_local": "2026-12-27 21:03",
+    "upload_date_utc": "20261228",
+    "duration_sec": 15889,
+    "muted_ranges_sec": [],
+    "segments": [
+      {
+        "name": "Just Chatting",
+        "category": "Just Chatting",
+        "start": "00:00:00",
+        "end": "00:16:00",
+        "buffered_start": "00:00:00",
+        "buffered_end": "00:16:45",
+        "duration": "00:16:00",
+        "muted_sec": 0.0,
+        "mute_ok": true,
+        "notes": "Streamer opens the broadcast, talks to chat, and checks browser tabs.",
+        "yt_dlp": "yt-dlp --download-sections \"*00:00:00-00:16:45\" -f \"bv*+ba/b\" --merge-output-format mp4 \"https://www.twitch.tv/videos/2970871707\""
+      },
+      {
+        "name": "Wordle & Daily Puzzle Web Games",
+        "category": "Web Game",
+        "start": "00:16:00",
+        "end": "00:22:30",
+        "buffered_start": "00:15:15",
+        "buffered_end": "00:23:15",
+        "duration": "00:06:30",
+        "muted_sec": 0.0,
+        "mute_ok": true,
+        "notes": "Streamer plays daily browser grid word/puzzle games.",
+        "yt_dlp": "yt-dlp --download-sections \"*00:15:15-00:23:15\" -f \"bv*+ba/b\" --merge-output-format mp4 \"https://www.twitch.tv/videos/2970871707\""
+      },
+      {
+        "name": "Just Chatting",
+        "category": "Just Chatting",
+        "start": "00:22:30",
+        "end": "00:41:00",
+        "buffered_start": "00:21:45",
+        "buffered_end": "00:41:45",
+        "duration": "00:18:30",
+        "muted_sec": 0.0,
+        "mute_ok": true,
+        "notes": "Streamer talks on full facecam and browses Twitch.",
+        "yt_dlp": "yt-dlp --download-sections \"*00:21:45-00:41:45\" -f \"bv*+ba/b\" --merge-output-format mp4 \"https://www.twitch.tv/videos/2970871707\""
+      },
+      {
+        "name": "Animation Videos Reaction",
+        "category": "Reaction",
+        "start": "00:41:00",
+        "end": "00:49:00",
+        "buffered_start": "00:40:15",
+        "buffered_end": "00:49:45",
+        "duration": "00:08:00",
+        "muted_sec": 0.0,
+        "mute_ok": true,
+        "notes": "Streamer watches and reacts to cartoon animation videos.",
+        "yt_dlp": "yt-dlp --download-sections \"*00:40:15-00:49:45\" -f \"bv*+ba/b\" --merge-output-format mp4 \"https://www.twitch.tv/videos/2970871707\""
+      },
+      {
+        "name": "Roblox",
+        "category": "Main Game",
+        "start": "00:49:00",
+        "end": "00:53:00",
+        "buffered_start": "00:48:15",
+        "buffered_end": "00:53:45",
+        "duration": "00:04:00",
+        "muted_sec": 0.0,
+        "mute_ok": true,
+        "notes": "Streamer briefly checks out a Roblox obby/music stage game.",
+        "yt_dlp": "yt-dlp --download-sections \"*00:48:15-00:53:45\" -f \"bv*+ba/b\" --merge-output-format mp4 \"https://www.twitch.tv/videos/2970871707\""
+      },
+      {
+        "name": "Are You Smarter Than a 5th Grader?",
+        "category": "Main Game",
+        "start": "00:53:00",
+        "end": "01:16:30",
+        "buffered_start": "00:52:15",
+        "buffered_end": "01:17:15",
+        "duration": "00:23:30",
+        "muted_sec": 0.0,
+        "mute_ok": true,
+        "notes": "Streamer plays trivia questions in Are You Smarter Than a 5th Grader? game.",
+        "yt_dlp": "yt-dlp --download-sections \"*00:52:15-01:17:15\" -f \"bv*+ba/b\" --merge-output-format mp4 \"https://www.twitch.tv/videos/2970871707\""
+      },
+      {
+        "name": "Kengu Christmas",
+        "category": "Main Game",
+        "start": "01:16:30",
+        "end": "04:24:49",
+        "buffered_start": "01:15:45",
+        "buffered_end": "04:24:49",
+        "duration": "03:08:19",
+        "muted_sec": 0.0,
+        "mute_ok": true,
+        "notes": "Streamer plays the surreal winter indie horror-adventure game Kengu Christmas.",
+        "yt_dlp": "yt-dlp --download-sections \"*01:15:45-04:24:49\" -f \"bv*+ba/b\" --merge-output-format mp4 \"https://www.twitch.tv/videos/2970871707\""
+      }
+    ]
+  }
+]
